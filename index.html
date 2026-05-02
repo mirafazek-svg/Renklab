@@ -1,0 +1,786 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Renk Laboratuvarı: Eşdeğer Kesirler Turnuvası</title>
+    
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    
+    <!-- React & ReactDOM -->
+    <script src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+    <script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+    
+    <!-- Babel for JSX -->
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+    
+    <!-- Framer Motion -->
+    <script src="https://unpkg.com/framer-motion@10.16.4/dist/framer-motion.js"></script>
+    
+    <!-- Canvas Confetti -->
+    <script src="https://cdn.jsdelivr.net/npm/canvas-confetti@1.6.0/dist/confetti.browser.min.js"></script>
+
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Nunito:wght@400;600;700;800;900&display=swap');
+        
+        body { 
+            font-family: 'Nunito', sans-serif; 
+            background-color: #f8fafc;
+            user-select: none;
+            -webkit-user-select: none;
+            overflow: hidden; /* Tam sayfa - scroll yok */
+        }
+
+        .glass-tube {
+            background: linear-gradient(135deg, rgba(255,255,255,0.4), rgba(255,255,255,0.1));
+            backdrop-filter: blur(8px);
+            -webkit-backdrop-filter: blur(8px);
+        }
+
+        /* 24 ölçek için dinamik çizgiler */
+        .tube-marks {
+            background-image: repeating-linear-gradient(
+                to bottom,
+                transparent,
+                transparent calc(100% / 24 - 1px),
+                rgba(0,0,0,0.15) calc(100% / 24 - 1px),
+                rgba(0,0,0,0.15) calc(100% / 24)
+            );
+        }
+
+        /* Sıvı Yüzeyi Dalga Efektleri */
+        .wave-container {
+            position: absolute;
+            top: -12px;
+            left: 0;
+            width: 100%;
+            height: 24px;
+            overflow: hidden;
+            border-radius: 100%;
+        }
+
+        .wave {
+            background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 400 40' xmlns='http://www.w3.org/2000/svg'%3E%3Cpath d='M0,20 C100,40 100,0 200,20 C300,40 300,0 400,20 L400,40 L0,40 Z' fill='%23ffffff' opacity='0.5'/%3E%3C/svg%3E");
+            background-size: 200px 40px;
+            position: absolute;
+            bottom: 0;
+            left: 0;
+            width: 200%;
+            height: 100%;
+            animation: waveMove 2s linear infinite;
+        }
+
+        .wave-reverse {
+            animation: waveMoveReverse 3s linear infinite;
+            opacity: 0.3;
+        }
+
+        @keyframes waveMove { 0% { transform: translateX(0); } 100% { transform: translateX(-200px); } }
+        @keyframes waveMoveReverse { 0% { transform: translateX(-200px); } 100% { transform: translateX(0); } }
+
+        /* Arkaplan Leke Animasyonu */
+        @keyframes blob {
+            0% { transform: translate(0px, 0px) scale(1); }
+            33% { transform: translate(30px, -50px) scale(1.1); }
+            66% { transform: translate(-20px, 20px) scale(0.9); }
+            100% { transform: translate(0px, 0px) scale(1); }
+        }
+        .animate-blob { animation: blob 7s infinite; }
+        .animation-delay-2000 { animation-delay: 2s; }
+        .animation-delay-4000 { animation-delay: 4s; }
+    </style>
+</head>
+<body>
+    <div id="root"></div>
+
+    <script type="text/babel">
+        const { useState, useEffect } = React;
+        const { motion, AnimatePresence } = window.Motion;
+
+        // Tema Renkleri
+        const COLORS = {
+            yellow: { name: 'Sarı', rgb: [250, 204, 21], hex: '#facc15' },
+            red: { name: 'Kırmızı', rgb: [239, 68, 68], hex: '#ef4444' },
+            blue: { name: 'Mavi', rgb: [59, 130, 246], hex: '#3b82f6' }
+        };
+
+        // Rastgele 10 Bölüm Üreten Fonksiyon
+        const generateLevels = () => {
+            const pool = [
+                { t: {red:1, yellow:3}, e: {red:2, yellow:6}, o: ['red','yellow'], m: "Bu 1/3 (1 Kırmızı, 3 Sarı) oranını kur ve karışımı 2 ile GENİŞLETEREK yap!" },
+                { t: {blue:2, yellow:1}, e: {blue:4, yellow:2}, o: ['blue','yellow'], m: "2 Mavi / 1 Sarı oranını kur ve karışımı 2 ile GENİŞLET!" },
+                { t: {red:2, blue:3}, e: {red:4, blue:6}, o: ['red','blue'], m: "2 Kırmızı / 3 Mavi oranını kur ve karışımı 2 ile GENİŞLET!" },
+                { t: {yellow:1, red:2}, e: {yellow:3, red:6}, o: ['yellow','red'], m: "1 Sarı / 2 Kırmızı oranını kur ve 3 ile GENİŞLET!" },
+                { t: {blue:1, yellow:1}, e: {blue:3, yellow:3}, o: ['blue','yellow'], m: "1 Mavi / 1 Sarı oranını kur ve 3 ile GENİŞLET!" },
+                { t: {red:1, blue:2}, e: {red:3, blue:6}, o: ['red','blue'], m: "1 Kırmızı / 2 Mavi oranını kur ve 3 ile GENİŞLET!" },
+                { t: {yellow:6, red:8}, e: {yellow:3, red:4}, o: ['yellow','red'], m: "Hedefteki 6/8 oranını 2 ile SADELEŞTİREREK en az malzemeyle aynı rengi elde et!" },
+                { t: {blue:4, yellow:2}, e: {blue:2, yellow:1}, o: ['blue','yellow'], m: "4 Mavi / 2 Sarı çok dolu! Kesri 2 ile SADELEŞTİR." },
+                { t: {red:8, blue:6}, e: {red:4, blue:3}, o: ['red','blue'], m: "8 Kırmızı / 6 Mavi oranını 2 ile SADELEŞTİR!" },
+                { t: {yellow:3, red:9}, e: {yellow:1, red:3}, o: ['yellow','red'], m: "Hedefteki 3/9 oranını 3 ile SADELEŞTİR ve aynı rengi bul!" },
+                { t: {red:6, blue:3}, e: {red:2, blue:1}, o: ['red','blue'], m: "6 Kırmızı / 3 Mavi oranını 3 ile SADELEŞTİR!" },
+                { t: {yellow:1, red:1, blue:1}, e: {yellow:2, red:2, blue:2}, o: ['yellow','red','blue'], m: "Sürpriz Karışım! Tüm renklerden 1'er ölçek al ve karışımı 2 ile GENİŞLET!" },
+                { t: {yellow:2, red:1, blue:1}, e: {yellow:4, red:2, blue:2}, o: ['yellow','red','blue'], m: "2 Sarı, 1 Kırmızı, 1 Mavi oranını kur ve 2 ile GENİŞLET!" },
+                { t: {red:4, yellow:2, blue:2}, e: {red:2, yellow:1, blue:1}, o: ['red','yellow','blue'], m: "4 Kırmızı, 2 Sarı, 2 Mavi oranını 2 ile SADELEŞTİR!" }
+            ];
+
+            const shuffled = pool.sort(() => 0.5 - Math.random());
+            const selected = shuffled.slice(0, 10);
+            
+            return selected.map((s, i) => ({
+                id: i + 1,
+                targetTube: { yellow: s.t.yellow||0, red: s.t.red||0, blue: s.t.blue||0 },
+                expectedMix: { yellow: s.e.yellow||0, red: s.e.red||0, blue: s.e.blue||0 },
+                displayOrder: s.o,
+                message: `Görev ${i + 1}: ${s.m}`
+            }));
+        };
+
+        const calculateColor = (mix) => {
+            let totalUnits = mix.yellow + mix.red + mix.blue;
+            if (totalUnits === 0) return 'transparent';
+
+            let r = (mix.yellow * COLORS.yellow.rgb[0] + mix.red * COLORS.red.rgb[0] + mix.blue * COLORS.blue.rgb[0]) / totalUnits;
+            let g = (mix.yellow * COLORS.yellow.rgb[1] + mix.red * COLORS.red.rgb[1] + mix.blue * COLORS.blue.rgb[1]) / totalUnits;
+            let b = (mix.yellow * COLORS.yellow.rgb[2] + mix.red * COLORS.red.rgb[2] + mix.blue * COLORS.blue.rgb[2]) / totalUnits;
+
+            return `rgb(${Math.round(r)}, ${Math.round(g)}, ${Math.round(b)})`;
+        };
+
+        const Tube = ({ title, color, amount, maxAmount = 24, drops = [], isTarget = false, shake = false, isError = false, expandAnim = false, flashAnim = false, bubbles = [], smokes = [] }) => {
+            const heightPercent = (amount / maxAmount) * 100;
+            const finalColor = isError ? '#ef4444' : color;
+            
+            return (
+                <motion.div 
+                    className="flex flex-col items-center"
+                    animate={{ x: shake ? [-10, 10, -10, 10, 0] : 0, scale: expandAnim ? [1, 1.08, 0.95, 1] : 1 }}
+                    transition={{ duration: 0.4 }}
+                >
+                    <h3 className="text-lg md:text-xl font-black mb-3 text-slate-700 drop-shadow-sm">{title}</h3>
+                    <div className="relative w-24 h-[220px] md:w-28 md:h-[260px] glass-tube rounded-b-[50px] rounded-t-xl overflow-hidden border-b-[10px] border-x-4 border-slate-300 shadow-lg flex items-end">
+                        
+                        <div className="absolute inset-0 tube-marks z-0 pointer-events-none"></div>
+
+                        <motion.div 
+                            className="relative w-full z-10"
+                            animate={{ height: `${Math.min(heightPercent, 100)}%`, backgroundColor: finalColor }}
+                            transition={{ type: "spring", stiffness: 45, damping: 15 }}
+                            style={{ boxShadow: "inset 0 10px 30px rgba(0,0,0,0.15), inset 0 -20px 30px rgba(0,0,0,0.2)" }}
+                        >
+                            {amount > 0 && (
+                                <div className="wave-container">
+                                    <div className="wave"></div>
+                                    <div className="wave wave-reverse"></div>
+                                </div>
+                            )}
+
+                            <AnimatePresence>
+                                {bubbles.map(b => (
+                                    <motion.div
+                                        key={b.id}
+                                        initial={{ y: 200, opacity: 0, scale: 0 }}
+                                        animate={{ y: -50, opacity: [0, 1, 0], scale: 1 }}
+                                        transition={{ duration: 0.8, delay: b.delay, ease: "easeOut" }}
+                                        className="absolute rounded-full border-2 border-white/40 bg-white/30"
+                                        style={{ left: b.left, width: b.size, height: b.size, bottom: 0 }}
+                                    />
+                                ))}
+                            </AnimatePresence>
+                        </motion.div>
+
+                        <div className="absolute inset-0 z-20 pointer-events-none overflow-hidden rounded-b-[50px]">
+                            <AnimatePresence>
+                                {drops.map(drop => (
+                                    <motion.div
+                                        key={drop.id}
+                                        initial={{ y: -40, opacity: 1, scale: 0.8 }}
+                                        animate={{ y: 260, opacity: 0, scale: 1.2 }}
+                                        transition={{ duration: 0.5, ease: "easeIn" }}
+                                        className="absolute top-0 left-1/2 -translate-x-1/2 w-6 h-8 shadow-sm"
+                                        style={{ backgroundColor: COLORS[drop.color].hex, borderRadius: '50% 50% 50% 50% / 60% 60% 40% 40%', filter: 'drop-shadow(0 4px 6px rgba(0,0,0,0.2))' }}
+                                    />
+                                ))}
+                            </AnimatePresence>
+                        </div>
+                        
+                        <motion.div 
+                            initial={false}
+                            animate={{ opacity: flashAnim ? 1 : 0 }}
+                            transition={{ duration: 0.2 }}
+                            className="absolute inset-0 bg-white/90 z-30 pointer-events-none rounded-b-[50px]"
+                        ></motion.div>
+
+                        <AnimatePresence>
+                            {smokes.map(s => (
+                                <motion.div
+                                    key={s.id}
+                                    initial={{ opacity: 0.8, scale: 0.5, y: 0 }}
+                                    animate={{ opacity: 0, scale: 2.5, y: -60 }}
+                                    transition={{ duration: 0.6, delay: s.delay }}
+                                    className="absolute bg-slate-300 rounded-full blur-[8px] z-40 pointer-events-none"
+                                    style={{ left: s.left, top: s.top, width: 40, height: 40 }}
+                                />
+                            ))}
+                        </AnimatePresence>
+                    </div>
+                </motion.div>
+            );
+        };
+
+        const FractionDisplay = ({ mix, colors, title, lastAction }) => {
+            if (colors.length === 0) {
+                return (
+                    <div className="mt-3 flex flex-col items-center relative">
+                        <div className="bg-white/90 p-3 rounded-2xl shadow-lg border-2 border-white flex flex-col items-center backdrop-blur-md min-w-[140px] justify-center min-h-[120px]">
+                            <span className="text-slate-400 font-bold uppercase tracking-widest text-xs text-center">Karışım<br/>Bekleniyor</span>
+                        </div>
+                    </div>
+                );
+            }
+
+            return (
+                <div className="mt-3 flex flex-col items-center relative">
+                    <div className="bg-white/90 p-3 rounded-2xl shadow-lg border-2 border-white flex flex-col items-center backdrop-blur-md min-w-[140px]">
+                        <div className="text-[11px] font-black text-slate-400 mb-2 uppercase tracking-widest">{title}</div>
+                        <div className="flex items-center gap-4">
+                            <div className="flex flex-col items-start gap-1.5">
+                                {colors.map((c) => (
+                                    <div key={c} className="flex items-center gap-1.5">
+                                        <div className="w-4 h-4 rounded-full shadow-inner" style={{backgroundColor: COLORS[c].hex}}></div>
+                                        <span className="font-black text-lg text-slate-700 leading-none">{COLORS[c].name}</span>
+                                    </div>
+                                ))}
+                            </div>
+                            
+                            <div className="flex flex-col items-center bg-slate-100 px-3 py-1.5 rounded-xl shadow-inner border-2 border-slate-200/50 min-w-[50px]">
+                                {colors.map((c, i) => (
+                                    <React.Fragment key={c}>
+                                        {i > 0 && <span className="w-full h-[3px] bg-slate-800 my-1 rounded-full"></span>}
+                                        <span className="text-3xl font-black text-slate-800 leading-none">{mix[c]}</span>
+                                    </React.Fragment>
+                                ))}
+                            </div>
+                        </div>
+                    </div>
+
+                    <AnimatePresence>
+                        {lastAction && (
+                            <motion.div 
+                                initial={{ opacity: 0, y: -10, scale: 0.8 }}
+                                animate={{ opacity: 1, y: 10, scale: 1 }}
+                                exit={{ opacity: 0, scale: 0.8 }}
+                                className="absolute -bottom-10 z-50 px-3 py-1.5 bg-gradient-to-r from-indigo-500 to-purple-500 text-white font-black text-sm rounded-lg shadow-lg border-2 border-white whitespace-nowrap"
+                            >
+                                {lastAction}
+                            </motion.div>
+                        )}
+                    </AnimatePresence>
+                </div>
+            );
+        };
+
+        const App = () => {
+            const [gameState, setGameState] = useState('login'); 
+            const [playerName, setPlayerName] = useState('');
+            
+            const [levels, setLevels] = useState([]);
+            const [currentLevelIndex, setCurrentLevelIndex] = useState(0);
+            const [score, setScore] = useState(0);
+            const [levelPoints, setLevelPoints] = useState(100);
+            
+            const [myMix, setMyMix] = useState({ yellow: 0, red: 0, blue: 0 });
+            const [drops, setDrops] = useState([]);
+            const [isSuccess, setIsSuccess] = useState(false);
+            
+            const [shake, setShake] = useState(false);
+            const [isError, setIsError] = useState(false);
+            const [errorMessage, setErrorMessage] = useState("");
+            const [lastAction, setLastAction] = useState(null);
+
+            const [expandAnim, setExpandAnim] = useState(false);
+            const [flashAnim, setFlashAnim] = useState(false);
+            const [bubbles, setBubbles] = useState([]);
+            const [smokes, setSmokes] = useState([]);
+
+            const MAX_CAPACITY = 24;
+
+            useEffect(() => {
+                if (gameState === 'leaderboard') {
+                    const duration = 4 * 1000;
+                    const end = Date.now() + duration;
+
+                    const frame = () => {
+                        window.confetti({ particleCount: 5, angle: 60, spread: 55, origin: { x: 0 }, colors: ['#fbbf24', '#f59e0b', '#ffffff'] });
+                        window.confetti({ particleCount: 5, angle: 120, spread: 55, origin: { x: 1 }, colors: ['#fbbf24', '#f59e0b', '#ffffff'] });
+                        if (Date.now() < end) requestAnimationFrame(frame);
+                    };
+                    frame();
+                }
+            }, [gameState]);
+
+            useEffect(() => {
+                if (lastAction) {
+                    const timer = setTimeout(() => setLastAction(null), 3000);
+                    return () => clearTimeout(timer);
+                }
+            }, [lastAction]);
+
+            const startGame = () => {
+                setLevels(generateLevels());
+                setCurrentLevelIndex(0);
+                setScore(0);
+                setLevelPoints(100);
+                resetMix();
+                setGameState('playing');
+            };
+
+            const createBubbles = () => {
+                const newBubbles = Array.from({length: 20}).map((_, i) => ({
+                    id: Date.now() + i, left: Math.random() * 80 + 10 + '%', delay: Math.random() * 0.3, size: Math.random() * 12 + 6
+                }));
+                setBubbles(newBubbles);
+                setTimeout(() => setBubbles([]), 1000);
+            };
+
+            const createSmoke = () => {
+                const newSmokes = Array.from({length: 10}).map((_, i) => ({
+                    id: Date.now() + i, left: Math.random() * 80 + 10 + '%', top: Math.random() * 40 + 20 + '%', delay: Math.random() * 0.2
+                }));
+                setSmokes(newSmokes);
+                setTimeout(() => setSmokes([]), 800);
+            };
+
+            const triggerSuccess = () => {
+                setIsSuccess(true);
+                window.confetti({ particleCount: 300, spread: 150, origin: { y: 0.5 }, colors: ['#fbbf24', '#10b981', '#ffffff'] });
+            };
+
+            const addColor = (colorKey) => {
+                const myTotal = myMix.yellow + myMix.red + myMix.blue;
+                if (isSuccess || myTotal >= MAX_CAPACITY || shake) return;
+
+                setLastAction("+1 Eklendi");
+                const newDrop = { id: Date.now(), color: colorKey };
+                setDrops(prev => [...prev, newDrop]);
+
+                setTimeout(() => {
+                    setMyMix(prev => ({ ...prev, [colorKey]: prev[colorKey] + 1 }));
+                }, 400); 
+            };
+
+            const expandMix = (factor) => {
+                const myTotal = myMix.yellow + myMix.red + myMix.blue;
+                if (isSuccess || myTotal === 0 || shake) return;
+                
+                if (myTotal * factor > MAX_CAPACITY) {
+                    setErrorMessage(`Tüp taşar! Karışımı ${factor} ile genişletmek için yeterli alan yok.`);
+                    setShake(true);
+                    setTimeout(() => { setShake(false); setErrorMessage(""); }, 3000);
+                    return;
+                }
+                
+                setExpandAnim(true);
+                setLastAction(`${factor} ile Genişletildi!`);
+                createBubbles();
+                
+                setTimeout(() => {
+                    setMyMix(prev => ({ yellow: prev.yellow * factor, red: prev.red * factor, blue: prev.blue * factor }));
+                    setExpandAnim(false);
+                }, 600);
+            };
+
+            const simplifyMix = (divisor) => {
+                const myTotal = myMix.yellow + myMix.red + myMix.blue;
+                if (isSuccess || myTotal === 0 || shake) return;
+                
+                const divisible = ['yellow', 'red', 'blue'].every(c => myMix[c] % divisor === 0);
+                
+                if (!divisible) {
+                    setErrorMessage(`Hata! Bu karışım ${divisor}'e tam bölünemez, kesirler parçalanamaz!`);
+                    setShake(true);
+                    setTimeout(() => { setShake(false); setErrorMessage(""); }, 4000);
+                    return;
+                }
+                
+                setFlashAnim(true);
+                setLastAction(`${divisor} ile Sadeleştirildi!`);
+                createSmoke();
+                
+                setTimeout(() => {
+                    setMyMix(prev => ({ yellow: prev.yellow / divisor, red: prev.red / divisor, blue: prev.blue / divisor }));
+                    setFlashAnim(false);
+                }, 300);
+            };
+
+            const testMix = () => {
+                const level = levels[currentLevelIndex];
+                const myTotal = myMix.yellow + myMix.red + myMix.blue;
+                
+                if (isSuccess || shake) return;
+                
+                if (myTotal === 0) {
+                    setErrorMessage("Tüp tamamen boş! Önce karışımı hazırlamalısın.");
+                    setShake(true);
+                    setTimeout(() => { setShake(false); setErrorMessage(""); }, 3000);
+                    return;
+                }
+                
+                let isMatch = ['yellow', 'red', 'blue'].every(c => myMix[c] === level.expectedMix[c]);
+
+                if (isMatch) {
+                    setScore(prev => prev + levelPoints);
+                    triggerSuccess();
+                } else {
+                    setLevelPoints(prev => Math.max(0, prev - 20));
+                    setIsError(true);
+                    setShake(true);
+                    setErrorMessage("Yanlış Oran veya Miktar! Lütfen ipucunu tekrar okuyarak baştan dene.");
+                    
+                    setTimeout(() => {
+                        setIsError(false);
+                        setShake(false);
+                        setErrorMessage("");
+                    }, 3500);
+                }
+            };
+
+            const resetMix = () => {
+                setMyMix({ yellow: 0, red: 0, blue: 0 });
+                setDrops([]);
+            };
+
+            const nextLevel = () => {
+                if (currentLevelIndex < 9) {
+                    setCurrentLevelIndex(prev => prev + 1);
+                    setLevelPoints(100);
+                    resetMix();
+                    setIsSuccess(false);
+                } else {
+                    setGameState('leaderboard');
+                    setIsSuccess(false);
+                    resetMix();
+                }
+            };
+
+            // EKRAN: GİRİŞ
+            if (gameState === 'login') {
+                return (
+                    <div className="h-screen w-screen bg-slate-100 flex items-center justify-center p-4 relative overflow-hidden font-sans">
+                        <div className="absolute top-10 left-20 w-72 h-72 bg-indigo-300 rounded-full mix-blend-multiply filter blur-[80px] opacity-50 animate-blob pointer-events-none"></div>
+                        <div className="absolute bottom-10 right-20 w-72 h-72 bg-purple-300 rounded-full mix-blend-multiply filter blur-[80px] opacity-50 animate-blob animation-delay-2000 pointer-events-none"></div>
+                        
+                        <motion.div 
+                            initial={{ opacity: 0, scale: 0.9, y: 20 }}
+                            animate={{ opacity: 1, scale: 1, y: 0 }}
+                            className="bg-white/90 backdrop-blur-xl p-8 md:p-12 rounded-[3rem] shadow-2xl border-8 border-indigo-50 z-10 max-w-xl w-full text-center"
+                        >
+                            <div className="w-24 h-24 bg-gradient-to-br from-indigo-500 to-purple-600 rounded-3xl mx-auto mb-6 flex items-center justify-center text-white shadow-xl shadow-indigo-200">
+                                <svg className="w-14 h-14" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M19.428 15.428a2 2 0 00-1.022-.547l-2.387-.477a6 6 0 00-3.86.517l-.318.158a6 6 0 01-3.86.517L6.05 15.21a2 2 0 00-1.806.547M8 4h8l-1 1v5.172a2 2 0 00.586 1.414l5 5c1.26 1.26.367 3.414-1.415 3.414H4.828c-1.782 0-2.674-2.154-1.414-3.414l5-5A2 2 0 009 10.172V5L8 4z" /></svg>
+                            </div>
+                            <h1 className="text-3xl md:text-4xl font-black text-slate-800 mb-2">Renk Laboratuvarı</h1>
+                            <p className="text-indigo-500 font-bold mb-1 uppercase tracking-widest text-[11px]">Kesir Makinesi Turnuvası</p>
+                            <p className="text-slate-400 font-semibold uppercase tracking-widest text-[10px] mb-8">Güzelkonak İmam Hatip Ortaokulu</p>
+                            
+                            <div className="text-left mb-6">
+                                <label className="block text-slate-600 font-bold mb-2 ml-2">Yarışmacı Adı ve Soyadı:</label>
+                                <input 
+                                    type="text" 
+                                    placeholder="Örn: Zeynep Yılmaz"
+                                    value={playerName}
+                                    onChange={e => setPlayerName(e.target.value)}
+                                    className="w-full bg-slate-50 border-4 border-slate-200 text-slate-800 font-black text-xl md:text-2xl rounded-2xl px-5 py-4 focus:outline-none focus:border-indigo-400 focus:bg-white transition-colors"
+                                />
+                            </div>
+                            
+                            <button 
+                                onClick={() => { if (playerName.trim().length > 0) startGame(); }}
+                                className={`w-full py-5 rounded-2xl font-black text-xl shadow-xl transition-all ${playerName.trim().length > 0 ? 'bg-gradient-to-r from-indigo-500 to-purple-600 text-white hover:scale-[1.02] active:scale-[0.98]' : 'bg-slate-200 text-slate-400 cursor-not-allowed'}`}
+                            >
+                                Laboratuvara Gir 🚀
+                            </button>
+                        </motion.div>
+                    </div>
+                );
+            }
+
+            // EKRAN: LİDERLİK TABLOSU
+            if (gameState === 'leaderboard') {
+                const LEADERBOARD_DATA = [
+                    { name: "Lut Talha Kaya", score: 940 },
+                    { name: "Zeynep Yılmaz", score: 880 },
+                    { name: "Ahmet Can", score: 820 },
+                    { name: "Elif Demir", score: 760 },
+                    { name: "Mehmet Çelik", score: 640 }
+                ];
+                
+                const finalBoard = [...LEADERBOARD_DATA, { name: playerName, score: score, isMe: true }].sort((a, b) => b.score - a.score);
+                
+                return (
+                    <div className="h-screen w-screen bg-slate-900 flex items-center justify-center p-4 relative overflow-hidden font-sans">
+                        <motion.div 
+                            initial={{ y: 50, opacity: 0 }}
+                            animate={{ y: 0, opacity: 1 }}
+                            className="bg-white/10 backdrop-blur-2xl p-8 rounded-[2rem] shadow-2xl border border-white/20 z-10 max-w-xl w-full"
+                        >
+                            <h1 className="text-4xl md:text-5xl font-black text-white text-center mb-2 drop-shadow-lg">Turnuva Sonucu</h1>
+                            <p className="text-amber-400 font-black text-center mb-2 text-xl drop-shadow-md">Kazandığın Puan: {score}</p>
+                            <p className="text-slate-400 font-semibold text-center uppercase tracking-widest text-[10px] mb-6">Güzelkonak İmam Hatip Ortaokulu</p>
+
+                            <div className="bg-black/20 rounded-2xl p-4 border border-white/10 mb-6 flex flex-col gap-3">
+                                {finalBoard.slice(0, 6).map((player, idx) => (
+                                    <div key={idx} className={`flex items-center justify-between p-3 md:p-4 rounded-xl ${player.isMe ? 'bg-gradient-to-r from-amber-400 to-orange-500 text-white shadow-lg scale-[1.02] border-2 border-white/50' : 'bg-white/10 text-slate-300'}`}>
+                                        <div className="flex items-center gap-3">
+                                            <span className="font-black text-2xl opacity-50 w-8">{idx + 1}.</span>
+                                            <span className={`font-bold text-xl ${player.isMe ? 'text-white' : 'text-white'}`}>{player.name}</span>
+                                        </div>
+                                        <span className="font-black text-2xl">{player.score} <span className="text-sm opacity-80">Puan</span></span>
+                                    </div>
+                                ))}
+                            </div>
+                            
+                            <button 
+                                onClick={() => setGameState('login')}
+                                className="w-full py-5 bg-white text-indigo-900 rounded-2xl font-black text-xl shadow-xl hover:scale-[1.02] active:scale-[0.98] transition-all border-4 border-indigo-200"
+                            >
+                                Tekrar Oyna
+                            </button>
+                        </motion.div>
+                    </div>
+                );
+            }
+
+            // EKRAN: OYUN
+            const level = levels[currentLevelIndex];
+            const myTotal = myMix.yellow + myMix.red + myMix.blue;
+            const targetTotal = level.targetTube.yellow + level.targetTube.red + level.targetTube.blue;
+
+            const userActiveColors = ['yellow', 'red', 'blue'].filter(c => myMix[c] > 0);
+            const sortedUserColors = [...userActiveColors].sort((a, b) => {
+                let indexA = level.displayOrder.indexOf(a);
+                let indexB = level.displayOrder.indexOf(b);
+                if (indexA === -1) indexA = 99;
+                if (indexB === -1) indexB = 99;
+                return indexA - indexB;
+            });
+
+            return (
+                <div className="h-screen w-screen bg-slate-50 overflow-hidden flex flex-col relative">
+                    
+                    <AnimatePresence>
+                        {errorMessage && (
+                            <motion.div 
+                                initial={{ opacity: 0, y: -20, x: '-50%' }} 
+                                animate={{ opacity: 1, y: 0, x: '-50%' }} 
+                                exit={{ opacity: 0, y: -20, x: '-50%' }}
+                                className="absolute top-4 left-1/2 bg-red-100 text-red-600 font-bold px-6 py-3 rounded-full shadow-2xl border-4 border-red-200 z-50 flex items-center gap-3 text-sm md:text-lg whitespace-nowrap"
+                            >
+                                <svg className="w-6 h-6 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="3" d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>
+                                {errorMessage}
+                            </motion.div>
+                        )}
+                    </AnimatePresence>
+
+                    {/* Header: Sıkıştırılmış Boyut */}
+                    <header className="bg-white px-4 md:px-6 py-2 shadow-sm flex items-center justify-between relative z-30 shrink-0">
+                        <div className="flex items-center gap-3 md:gap-4">
+                            <div className="w-10 h-10 md:w-12 md:h-12 bg-gradient-to-br from-indigo-400 to-purple-500 rounded-xl flex items-center justify-center text-white shadow-md shadow-indigo-200">
+                                <svg className="w-6 h-6 md:w-7 md:h-7" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M19.428 15.428a2 2 0 00-1.022-.547l-2.387-.477a6 6 0 00-3.86.517l-.318.158a6 6 0 01-3.86.517L6.05 15.21a2 2 0 00-1.806.547M8 4h8l-1 1v5.172a2 2 0 00.586 1.414l5 5c1.26 1.26.367 3.414-1.415 3.414H4.828c-1.782 0-2.674-2.154-1.414-3.414l5-5A2 2 0 009 10.172V5L8 4z" /></svg>
+                            </div>
+                            <div className="flex flex-col justify-center">
+                                <h1 className="text-xl md:text-2xl font-black text-slate-800 tracking-tight leading-none">Renk Laboratuvarı</h1>
+                                <p className="text-indigo-500 font-bold text-[10px] md:text-[11px] uppercase tracking-wider mt-1">Kesir Makinesi Turnuvası</p>
+                                <p className="text-gray-400 font-semibold text-[9px] md:text-[10px] uppercase tracking-widest mt-0.5">Güzelkonak İmam Hatip Ortaokulu</p>
+                            </div>
+                        </div>
+                        
+                        <div className="flex items-center gap-2">
+                            <div className="hidden md:flex bg-white px-3 py-1.5 rounded-xl font-black text-slate-600 border-2 border-slate-200 shadow-sm whitespace-nowrap text-xs md:text-sm">
+                                👨‍🔬 Yarışmacı: <span className="text-indigo-600 ml-1">{playerName}</span>
+                            </div>
+                            <div className="bg-amber-100 px-3 py-1.5 rounded-xl font-black text-amber-600 border-2 border-amber-200 shadow-sm flex items-center gap-1.5 whitespace-nowrap text-xs md:text-sm">
+                                <svg className="w-4 h-4 md:w-5 md:h-5" fill="currentColor" viewBox="0 0 20 20"><path d="M9.049 2.927c.3-.921 1.603-.921 1.902 0l1.07 3.292a1 1 0 00.95.69h3.462c.969 0 1.371 1.24.588 1.81l-2.8 2.034a1 1 0 00-.364 1.118l1.07 3.292c.3.921-.755 1.688-1.54 1.118l-2.8-2.034a1 1 0 00-1.175 0l-2.8 2.034c-.784.57-1.838-.197-1.539-1.118l1.07-3.292a1 1 0 00-.364-1.118L2.98 8.72c-.783-.57-.38-1.81.588-1.81h3.461a1 1 0 00.951-.69l1.07-3.292z" /></svg>
+                                {score} Puan
+                            </div>
+                            <div className="bg-indigo-50 px-3 py-1.5 rounded-xl font-black text-indigo-600 border-2 border-indigo-100 shadow-sm whitespace-nowrap text-xs md:text-sm">
+                                Bölüm {currentLevelIndex + 1}/10
+                            </div>
+                        </div>
+                    </header>
+
+                    {/* Ana İçerik: H-Screen İçinde Yatay Yerleşim */}
+                    <main className="flex-1 flex flex-col items-center justify-center p-2 relative z-10 w-full overflow-hidden">
+                        
+                        <div className="absolute top-10 left-20 w-72 h-72 bg-yellow-300 rounded-full mix-blend-multiply filter blur-[80px] opacity-30 animate-blob pointer-events-none"></div>
+                        <div className="absolute top-20 right-20 w-72 h-72 bg-rose-300 rounded-full mix-blend-multiply filter blur-[80px] opacity-30 animate-blob animation-delay-2000 pointer-events-none"></div>
+
+                        <motion.div 
+                            key={`msg-${level.id}`}
+                            initial={{ y: -10, opacity: 0 }}
+                            animate={{ y: 0, opacity: 1 }}
+                            className="max-w-2xl text-center mb-3 bg-white/80 backdrop-blur-xl p-3 md:p-4 rounded-2xl shadow-sm border-2 border-white relative z-20 shrink-0"
+                        >
+                            <p className="text-base md:text-lg font-black text-slate-700 leading-snug">
+                                {level.message}
+                            </p>
+                        </motion.div>
+
+                        <div className="flex flex-row items-center justify-center gap-3 md:gap-8 lg:gap-12 relative z-20 w-full max-w-6xl shrink-0 px-2 flex-wrap sm:flex-nowrap">
+                            
+                            {/* Hedef Alanı */}
+                            <div className="flex flex-col items-center shrink-0">
+                                <Tube 
+                                    title="Başlangıç Karışımı" 
+                                    color={calculateColor(level.targetTube)} 
+                                    amount={targetTotal} 
+                                    isTarget={true} 
+                                />
+                                <FractionDisplay mix={level.targetTube} colors={level.displayOrder} title="Başlangıç Oranı" />
+                            </div>
+
+                            {/* Animasyonlu Eşittir */}
+                            <motion.div 
+                                animate={isSuccess ? { scale: [1, 1.3, 1.1], backgroundColor: '#fbbf24', borderColor: '#fef3c7', rotate: [0, 10, -10, 0] } : { scale: 1, backgroundColor: '#ffffff', borderColor: '#f8fafc', rotate: 0 }}
+                                transition={{ duration: 0.5 }}
+                                className="hidden sm:flex mb-[100px] w-12 h-12 md:w-16 md:h-16 rounded-full items-center justify-center shadow-md border-[4px] border-white z-20 shrink-0"
+                            >
+                                <motion.span animate={isSuccess ? { color: '#ffffff' } : { color: '#cbd5e1' }} className="text-3xl font-black">=</motion.span>
+                            </motion.div>
+
+                            {/* Oyuncu Alanı */}
+                            <div className="flex flex-col items-center shrink-0">
+                                <Tube 
+                                    title="Senin Laboratuvarın" 
+                                    color={calculateColor(myMix)} 
+                                    amount={myTotal} 
+                                    maxAmount={MAX_CAPACITY}
+                                    drops={drops}
+                                    shake={shake}
+                                    isError={isError}
+                                    expandAnim={expandAnim}
+                                    flashAnim={flashAnim}
+                                    bubbles={bubbles}
+                                    smokes={smokes}
+                                />
+                                <FractionDisplay mix={myMix} colors={sortedUserColors} title="Senin Oranın" lastAction={lastAction} />
+                            </div>
+                            
+                            {/* Kontroller (Yan Taraf) */}
+                            <div className="flex flex-col justify-center gap-3 shrink-0 mb-8 sm:mb-0">
+                                
+                                <div className="bg-white/90 backdrop-blur-md p-3 rounded-2xl shadow-md border-2 border-white flex flex-col items-center">
+                                    <p className="font-black text-slate-400 uppercase tracking-widest text-[9px] mb-2 bg-slate-100 px-3 py-1 rounded-full">Renk Ekle (Maks: {MAX_CAPACITY})</p>
+                                    <div className="flex gap-2.5">
+                                        {Object.entries(COLORS).map(([key, color]) => (
+                                            <button
+                                                key={key}
+                                                onClick={() => addColor(key)}
+                                                className="w-12 h-12 md:w-14 md:h-14 rounded-xl flex items-center justify-center text-white font-black text-xl border-b-[4px] active:border-b-[0px] active:translate-y-[4px] shadow-sm transition-all"
+                                                style={{ backgroundColor: color.hex, borderColor: 'rgba(0,0,0,0.15)' }}
+                                            >+1</button>
+                                        ))}
+                                    </div>
+                                    <button onClick={resetMix} className="mt-2.5 flex items-center gap-1.5 text-slate-400 font-bold px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 hover:text-slate-600 transition-colors text-xs w-full justify-center">
+                                        <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" /></svg>
+                                        Tüpü Boşalt
+                                    </button>
+                                </div>
+
+                                <div className="flex gap-3">
+                                    <div className="bg-amber-50 p-2.5 rounded-2xl border-2 border-amber-200 shadow-sm flex flex-col items-center relative overflow-hidden">
+                                        <div className="absolute -top-6 -right-6 w-16 h-16 bg-amber-200 rounded-full opacity-30"></div>
+                                        <span className="font-black text-amber-500 mb-2 uppercase text-[9px] tracking-widest relative z-10">Genişlet (Çarp)</span>
+                                        <div className="flex gap-2 relative z-10">
+                                            <button onClick={() => expandMix(2)} className="bg-amber-400 text-white font-black text-lg w-10 h-10 md:w-12 md:h-12 rounded-lg border-b-[4px] border-amber-600 active:border-b-0 active:translate-y-[4px] shadow-sm transition-all">x2</button>
+                                            <button onClick={() => expandMix(3)} className="bg-amber-400 text-white font-black text-lg w-10 h-10 md:w-12 md:h-12 rounded-lg border-b-[4px] border-amber-600 active:border-b-0 active:translate-y-[4px] shadow-sm transition-all">x3</button>
+                                        </div>
+                                    </div>
+                                    
+                                    <div className="bg-cyan-50 p-2.5 rounded-2xl border-2 border-cyan-200 shadow-sm flex flex-col items-center relative overflow-hidden">
+                                        <div className="absolute -top-6 -right-6 w-16 h-16 bg-cyan-200 rounded-full opacity-30"></div>
+                                        <span className="font-black text-cyan-500 mb-2 uppercase text-[9px] tracking-widest relative z-10">Sadeleştir (Böl)</span>
+                                        <div className="flex gap-2 relative z-10">
+                                            <button onClick={() => simplifyMix(2)} className="bg-cyan-400 text-white font-black text-lg w-10 h-10 md:w-12 md:h-12 rounded-lg border-b-[4px] border-cyan-600 active:border-b-0 active:translate-y-[4px] shadow-sm transition-all">/2</button>
+                                            <button onClick={() => simplifyMix(3)} className="bg-cyan-400 text-white font-black text-lg w-10 h-10 md:w-12 md:h-12 rounded-lg border-b-[4px] border-cyan-600 active:border-b-0 active:translate-y-[4px] shadow-sm transition-all">/3</button>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        {/* Onayla Butonu */}
+                        <div className="w-full max-w-2xl mt-4 relative z-20 px-4 shrink-0">
+                            <button onClick={testMix} className="relative group w-full mx-auto block">
+                                <div className="absolute -inset-1 bg-gradient-to-r from-emerald-400 to-teal-500 rounded-full blur opacity-50 group-hover:opacity-80 transition duration-300"></div>
+                                <div className="relative bg-gradient-to-r from-emerald-500 to-teal-600 text-white font-black text-xl md:text-2xl py-3 md:py-4 rounded-full shadow-lg flex items-center justify-center gap-3 border-b-[6px] border-emerald-700 active:border-b-[0px] active:translate-y-[4px] hover:brightness-110 transition-all">
+                                    <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={3} d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" /></svg>
+                                    KARIŞIMI TEST ET
+                                </div>
+                            </button>
+                        </div>
+                    </main>
+
+                    {/* Başarı Modalı (Sıkıştırılmış) */}
+                    <AnimatePresence>
+                        {isSuccess && (
+                            <motion.div 
+                                initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
+                                className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-md p-4"
+                            >
+                                <motion.div 
+                                    initial={{ scale: 0.8, y: 50 }} animate={{ scale: 1, y: 0 }} transition={{ type: "spring", bounce: 0.5 }}
+                                    className="bg-white p-6 md:p-8 rounded-[2rem] shadow-2xl max-w-xl w-full text-center border-4 border-amber-400 relative overflow-hidden shrink-0 flex flex-col"
+                                >
+                                    <div className="absolute -top-32 -right-32 w-64 h-64 bg-amber-100 rounded-full opacity-50"></div>
+                                    <div className="absolute -bottom-32 -left-32 w-64 h-64 bg-emerald-100 rounded-full opacity-50"></div>
+
+                                    <div className="relative z-10">
+                                        <div className="w-20 h-20 bg-gradient-to-br from-amber-200 to-yellow-400 text-white rounded-full flex items-center justify-center mx-auto mb-4 shadow-inner border-4 border-white shrink-0">
+                                            <svg className="w-10 h-10" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={3} d="M5 13l4 4L19 7" /></svg>
+                                        </div>
+                                        <h2 className="text-4xl font-black text-slate-800 mb-4">Mükemmel!</h2>
+                                        
+                                        <div className="bg-slate-50 rounded-2xl p-5 mb-6 border-2 border-slate-100 shadow-sm">
+                                            <p className="text-sm font-bold text-slate-400 mb-4 uppercase tracking-widest">İstenen Kesri Elde Ettin!</p>
+                                            
+                                            <div className="flex items-center justify-center gap-6 text-4xl font-black">
+                                                <div className="flex flex-col items-center text-indigo-500">
+                                                    {level.displayOrder.map((c, i) => (
+                                                        <React.Fragment key={`target-${c}`}>
+                                                            {i > 0 && <span className="w-16 h-2 bg-indigo-500 my-2 rounded-full"></span>}
+                                                            <span>{level.expectedMix[c]}</span>
+                                                        </React.Fragment>
+                                                    ))}
+                                                </div>
+                                                <span className="text-amber-400 text-5xl">=</span>
+                                                <div className="flex flex-col items-center text-emerald-500">
+                                                    {level.displayOrder.map((c, i) => (
+                                                        <React.Fragment key={`user-${c}`}>
+                                                            {i > 0 && <span className="w-16 h-2 bg-emerald-500 my-2 rounded-full"></span>}
+                                                            <span>{myMix[c]}</span>
+                                                        </React.Fragment>
+                                                    ))}
+                                                </div>
+                                            </div>
+                                        </div>
+                                        
+                                        <button 
+                                            onClick={nextLevel}
+                                            className="w-full py-4 bg-gradient-to-r from-amber-400 to-orange-500 text-white rounded-2xl font-black text-xl shadow-xl hover:shadow-2xl hover:scale-[1.02] active:scale-[0.98] transition-all shrink-0"
+                                        >
+                                            {currentLevelIndex < 9 ? "Sonraki Bölüme Geç 🚀" : "Turnuva Sonucunu Gör 🏆"}
+                                        </button>
+                                    </div>
+                                </motion.div>
+                            </motion.div>
+                        )}
+                    </AnimatePresence>
+                </div>
+            );
+        };
+
+        const root = ReactDOM.createRoot(document.getElementById('root'));
+        root.render(<App />);
+    </script>
+</body>
+</html>
